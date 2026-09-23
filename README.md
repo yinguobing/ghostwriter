@@ -93,6 +93,55 @@ ghostwriter publish article.md --draft
 ghostwriter publish article.md --wechat
 ```
 
+### 修改已有文章（`update`）
+
+`publish` 每次都新建文章。要改一篇已经发出去（或已存草稿）的文章，用 `update`：
+
+```bash
+# 只看当前状态，不做任何修改
+ghostwriter update <post-id>
+
+# 改标题 / slug / 标签
+ghostwriter update <post-id> --title "新标题"
+ghostwriter update <post-id> --slug new-slug
+ghostwriter update <post-id> --tags Ghost,教程
+
+# 换作者、改状态
+ghostwriter update <post-id> --author guobing
+ghostwriter update <post-id> --draft        # 或 --published
+
+# 换正文（用本地 Markdown 覆盖），标题会自动从 h1 取
+ghostwriter update <post-id> article.md
+
+# 补封面
+ghostwriter update <post-id> --cover cover.png
+
+# 先看要提交什么，不真的改
+ghostwriter update <post-id> --cover cover.png --dry-run
+```
+
+**只改你指定的字段，其余原样保留**，并且不会新建文章。
+
+> ⚠️ **`updated_at` 是这个命令的命门。** Ghost 的 PUT 要求带上文章当前的
+> `updated_at`（乐观锁）：传 `null` 会返回 200 但**静默清空该列**，省略则返回 422。
+> `update` 会原样回传服务端给的值。如果服务端那篇的 `updated_at` 本来就是空的，
+> 命令会**拒绝更新**并打印修复用的 SQL —— 因为此时任何写入都会把数据写坏。
+
+### 删除文章（`delete`）
+
+```bash
+# 先看要删什么
+ghostwriter delete <post-id> --dry-run
+
+# 删草稿
+ghostwriter delete <post-id>
+
+# 删已发布的文章（必须显式加 --force）
+ghostwriter delete <post-id> --force
+```
+
+已发布的文章默认拒绝删除——草稿清理和删线上内容是两种决定。
+
 ### 同步 Ghost 文章到微信草稿
 
 ```bash

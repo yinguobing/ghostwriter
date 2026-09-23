@@ -22,6 +22,10 @@ python -m pytest tests/ -v
 ghostwriter list                              # list Ghost posts
 ghostwriter publish article.md                # publish Markdown to Ghost
 ghostwriter publish article.md --draft --wechat
+ghostwriter update <post-id> article.md       # modify an existing post in place
+ghostwriter update <post-id> --cover c.png    # only the cover
+ghostwriter update <post-id>                  # read-only: show current state
+ghostwriter delete <post-id>                  # delete (--force for published)
 ghostwriter <article-id>                      # sync Ghost→WeChat
 ghostwriter --preview <article-id>            # preview HTML, no draft
 ghostwriter config                            # show config (secrets masked)
@@ -98,9 +102,23 @@ Converts Markdown to Ghost Lexical JSON (not mobiledoc). Tables become
 (bold, italic, code, links).
 
 ### 5. CLI (`cli.py`)
-Commands: `list`, `publish`, `config`, sync (by article ID or `--preview`).
+Commands: `list`, `publish`, `update`, `delete`, `config`, sync (by article ID or `--preview`).
 `main()` handles dispatch. `sync_article()` is the Ghost→WeChat flow.
 `publish_md_to_ghost()` handles Markdown→Ghost with author lookup fallback.
+`update_ghost_post()` is the in-place editor: it PUTs only the fields you
+named, preserving everything else.
+
+**`updated_at` is load-bearing on any PUT.** Measured against Ghost 6.61.0 on
+a scratch post: sending `updated_at: null` returns **200 and silently wipes the
+column**; omitting the field returns **422** (`updated_at` is required). So
+`update_ghost_post()` echoes the server's value verbatim, and **refuses to
+write at all** when the server's value is already null — there is no safe PUT
+in that state, only manual repair. Do not "fix" that guard by omitting the
+field or defaulting it to now; both are worse than refusing.
+
+Shared helpers: `_derive_excerpt()` (first paragraph → excerpt) and
+`_resolve_author_id()` (Content API → `authors.<slug>` config map), used by
+both `publish` and `update`.
 
 ## Key design decisions
 
