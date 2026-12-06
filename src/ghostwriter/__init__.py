@@ -17,7 +17,7 @@ from .lexical import md_to_ghost_lexical
 from .normalize import normalize_title
 from .pipeline import process_html
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = [
     "main",
     "sync_article",
