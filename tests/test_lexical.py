@@ -55,7 +55,8 @@ class TestMdToGhostLexical:
         data = json.loads(lex_json)
         para = data["root"]["children"][0]
         texts = [c for c in para["children"] if c["type"] == "extended-text"]
-        assert any(c["format"] == 8 for c in texts)
+        # Lexical IS_CODE is 16; 8 is IS_UNDERLINE.
+        assert any(c["format"] == 16 for c in texts)
 
     def test_link(self):
         md = "Visit [example](https://example.com)."
@@ -117,3 +118,33 @@ class TestMdToGhostLexical:
         para = data["root"]["children"][0]
         texts = [c for c in para["children"] if c["type"] == "extended-text"]
         assert any(c["format"] == 2 for c in texts)
+
+    def test_blockquote_becomes_quote_node(self):
+        md = "> 教训：先量，再改\n\nnext"
+        title, lex_json = md_to_ghost_lexical(md)
+        data = json.loads(lex_json)
+        quote = data["root"]["children"][0]
+        assert quote["type"] == "quote"
+        text = "".join(c["text"] for c in quote["children"])
+        assert text.startswith("教训：")
+        assert ">" not in text
+
+    def test_code_span_keeps_underscores_literal(self):
+        md = "见 `no_std` 与 `set_cursor_position`.\n"
+        title, lex_json = md_to_ghost_lexical(md)
+        data = json.loads(lex_json)
+        texts = [c for c in data["root"]["children"][0]["children"]
+                 if c["type"] == "extended-text"]
+        assert any(c["text"] == "no_std" and c["format"] == 16 for c in texts)
+        assert any(c["text"] == "set_cursor_position" and c["format"] == 16
+                   for c in texts)
+
+    def test_code_inside_bold_is_parsed(self):
+        md = "**canvas 的 `width: auto` 会自喂**"
+        title, lex_json = md_to_ghost_lexical(md)
+        data = json.loads(lex_json)
+        texts = [c for c in data["root"]["children"][0]["children"]
+                 if c["type"] == "extended-text"]
+        # code span survives, with both bold (1) and code (16) bits set
+        assert any(c["text"] == "width: auto" and c["format"] == 17 for c in texts)
+        assert not any("`" in c["text"] for c in texts)

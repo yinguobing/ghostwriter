@@ -8,6 +8,7 @@ Supported Markdown:
   - Headings (h1-h6)
   - Paragraphs, bold (**), italic (*), inline code (`)
   - Links [text](url)
+  - Blockquotes (>)
   - Fenced code blocks with language tags
   - Tables (converted to html-card nodes)
   - Ordered and unordered lists
@@ -17,8 +18,22 @@ Supported Markdown:
 import json
 import re
 
-# Lexical format constants
-_LEXICAL_FORMATS = {1: "bold", 2: "italic", 8: "code"}
+# Lexical inline format bitmask (see @lexical/rich-text TextNode).
+# NOTE: 8 is IS_UNDERLINE, not code — using 8 for inline code made Ghost
+# render every `code span` as underlined text. Code is 16.
+LEX_BOLD = 1
+LEX_ITALIC = 2
+LEX_STRIKETHROUGH = 4
+LEX_UNDERLINE = 8
+LEX_CODE = 16
+
+_LEXICAL_FORMATS = {
+    LEX_BOLD: "bold",
+    LEX_ITALIC: "italic",
+    LEX_STRIKETHROUGH: "strikethrough",
+    LEX_UNDERLINE: "underline",
+    LEX_CODE: "code",
+}
 
 
 def _lex_text(text, fmt=0):
@@ -83,6 +98,13 @@ def _lex_html_card(html):
     return {"type": "html", "html": html, "version": 1}
 
 
+def _lex_quote(children):
+    return {
+        "type": "quote", "children": children,
+        "format": "", "indent": 0, "version": 1, "direction": "ltr",
+    }
+
+
 def _extract_fenced_codes(md_text):
     """Extract fenced code blocks to placeholders.
 
@@ -108,32 +130,59 @@ def _extract_fenced_codes(md_text):
     return text, code_map
 
 
+_INLINE_PATTERN = re.compile(
+    r'(?P<code>`[^`]+`)'                        # `code` — must win: nothing
+                                                # inside a code span is markup
+    r'|(?P<bold>\*\*(?P<btext>.+?)\*\*)'          # **bold**
+    r'|(?P<italic>\*(?P<itext>[^*]+)\*)'          # *italic*
+    r'|(?P<link>\[(?P<ltext>[^\]]+)\]\((?P<lurl>[^)\s]+)\))',  # [text](url)
+)
+
+
+def _with_format(nodes, bits):
+    """OR `bits` into the format of every text node (recursively)."""
+    for node in nodes:
+        if node["type"] == "extended-text":
+            node["format"] = (node.get("format") or 0) | bits
+        elif node["type"] == "link":
+            _with_format(node["children"], bits)
+    return nodes
+
+
 def _parse_inline(text):
-    """Parse inline formatting: **bold**, `code`, *italic*, [links](url)."""
+    """Parse inline formatting: `code`, **bold**, *italic*, [links](url).
+
+    Order matters: code is matched first, so `a_b_c` or `**x**` inside a
+    code span stays literal. Bold/italic bodies are parsed recursively,
+    so ``**see `x` here**`` yields bold text with a nested code span
+    instead of literal backticks.
+    """
+    if not text:
+        return [_lex_text("")]
+
     children = []
     last = 0
-    pattern = (
-        r'\*\*(.+?)\*\*|'
-        r'(`[^`]+`)|'
-        r'(\*(.+?)\*)|'
-        r'(\[([^\]]+)\]\(([^)]+)\))'
-    )
-    for m in re.finditer(pattern, text):
+    for m in _INLINE_PATTERN.finditer(text):
         s, e = m.start(), m.end()
         if s > last:
             children.append(_lex_text(text[last:s]))
-        if m.group(1):       # **bold**
-            children.append(_lex_text(m.group(1), 1))
-        elif m.group(2):     # `code`
-            children.append(_lex_text(m.group(2).strip('`'), 8))
-        elif m.group(3):     # *italic*
-            children.append(_lex_text(m.group(4), 2))
-        elif m.group(5):     # [text](url)
-            children.append(_lex_link(m.group(6), m.group(7)))
+        if m.group("code"):
+            children.append(_lex_text(m.group("code")[1:-1], LEX_CODE))
+        elif m.group("bold"):
+            children.extend(
+                _with_format(_parse_inline(m.group("btext")), LEX_BOLD)
+            )
+        elif m.group("italic"):
+            children.extend(
+                _with_format(_parse_inline(m.group("itext")), LEX_ITALIC)
+            )
+        elif m.group("link"):
+            children.append(_lex_link(m.group("ltext"), m.group("lurl")))
         last = e
     if last < len(text):
         children.append(_lex_text(text[last:]))
     return children if children else [_lex_text("")]
+
 
 
 def _table_to_html(raw):
@@ -197,6 +246,20 @@ def md_to_ghost_lexical(md_text):
 
         if re.match(r'^[-*_]{3,}\s*$', raw):
             children.append(_lex_hr())
+            continue
+
+        if raw.startswith('>'):
+            # Blockquote: one lex `quote` node. Leading "> " is stripped from
+            # every line; consecutive lines are soft-wrapped into one run.
+            quoted = []
+            for line in raw.split('\n'):
+                line = line.strip()
+                if line.startswith('>'):
+                    line = line[1:].lstrip()
+                if line and not re.match(r'^[-*_]{3,}\s*$', line):
+                    quoted.append(line)
+            if quoted:
+                children.append(_lex_quote(_parse_inline(' '.join(quoted))))
             continue
 
         hm = re.match(r'^(#{1,6})\s+(.+)$', raw)

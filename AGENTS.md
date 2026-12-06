@@ -98,8 +98,17 @@ Whitelists live in `cleaner.py`: `WECHAT_SAFE_TAGS`, `WECHAT_SAFE_ATTRS`,
 
 ### 4. Markdown → Ghost Lexical (`lexical.py`)
 Converts Markdown to Ghost Lexical JSON (not mobiledoc). Tables become
-`html` cards. Supports headings, code blocks, lists, hr, inline formatting
-(bold, italic, code, links).
+`html` cards. Supports headings, code blocks, lists, hr, blockquotes, and
+inline formatting (bold, italic, code, links).
+
+Two traps that were live until 2026-12-06:
+
+- **Inline code format is 16, not 8.** Lexical's bitmask is
+  `1 bold / 2 italic / 4 strikethrough / 8 underline / 16 code`; 8 made every
+  `code span` render as underlined text in Ghost.
+- **Code spans must be matched before `**bold**`/`*italic*`**, and bold/italic
+  bodies parsed recursively — otherwise ``**see `x`**`` keeps literal backticks
+  and `no_std` inside backticks gets eaten by the emphasis pass.
 
 ### 5. CLI (`cli.py`)
 Commands: `list`, `publish`, `update`, `delete`, `config`, sync (by article ID or `--preview`).
